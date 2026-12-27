@@ -17,6 +17,7 @@ import {
   ThemeProvider,
   createTheme
 } from "@mui/material";
+import Settlement from "./pages/Settlement";
 
 import ShowChartIcon from "@mui/icons-material/ShowChart";
 
@@ -91,6 +92,18 @@ function App() {
             >
               Trade Orders
             </Button>
+            <Button
+              component={NavLink}
+              to="/settlements"
+              sx={{
+                color: "white",
+                "&.active": {
+                  backgroundColor: "#334155"
+                }
+              }}
+            >
+              Settlements
+            </Button>
 
           </Toolbar>
 
@@ -101,6 +114,10 @@ function App() {
           <Box sx={{ my: 4 }}>
 
             <Routes>
+              <Route
+                path="/settlements"
+                element={<Settlement />}
+              />
 
               <Route
                 path="/"
