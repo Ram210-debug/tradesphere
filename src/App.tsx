@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 import {
   BrowserRouter,
   Routes,
@@ -15,16 +17,28 @@ import {
   Container,
   CssBaseline,
   ThemeProvider,
-  createTheme
+  createTheme,
+  Alert,
+  LinearProgress
 } from "@mui/material";
+
+import ShowChartIcon from "@mui/icons-material/ShowChart";
+
+import {
+  useAppDispatch,
+  useAppSelector
+} from "./store/hooks";
+
+import { fetchTrades } from "./store/tradeSlice";
+
+import Dashboard from "./pages/Dashboard";
+import TradeOrder from "./components/TradeOrder";
 import Settlement from "./pages/Settlement";
 import Portfolio from "./pages/Portfolio";
 import CashLedger from "./pages/CashLedger";
 
-import ShowChartIcon from "@mui/icons-material/ShowChart";
 
-import TradeOrder from "./components/TradeOrder";
-import Dashboard from "./pages/Dashboard";
+// APPLICATION THEME
 
 const theme = createTheme({
 
@@ -47,18 +61,48 @@ const theme = createTheme({
   }
 });
 
+
 function App() {
 
+  // Redux dispatch
+  const dispatch = useAppDispatch();
+
+  // Retrieve backend loading and error state
+  const {
+    loading,
+    error,
+    loaded
+  } = useAppSelector(
+    (state) => state.trade
+  );
+
+
+  // Fetch backend trade records when application loads
+  useEffect(() => {
+
+    dispatch(fetchTrades());
+
+  }, [dispatch]);
+
+
   return (
+
     <ThemeProvider theme={theme}>
 
       <CssBaseline />
 
       <BrowserRouter>
 
+        {/* NAVIGATION BAR */}
+
         <AppBar position="static">
 
-          <Toolbar sx={{ gap: 2, flexWrap: "wrap" }}>
+          <Toolbar
+            sx={{
+              gap: 2,
+              flexWrap: "wrap"
+            }}
+          >
 
             <ShowChartIcon />
 
@@ -68,6 +112,9 @@ function App() {
             >
               TradeSphere
             </Typography>
+
+
+            {/* DASHBOARD */}
 
             <Button
               component={NavLink}
@@ -82,6 +129,9 @@ function App() {
               Dashboard
             </Button>
 
+
+            {/* TRADE ORDERS */}
+
             <Button
               component={NavLink}
               to="/trades"
@@ -94,6 +144,10 @@ function App() {
             >
               Trade Orders
             </Button>
+
+
+            {/* SETTLEMENTS */}
+
             <Button
               component={NavLink}
               to="/settlements"
@@ -107,52 +161,94 @@ function App() {
               Settlements
             </Button>
 
-          </Toolbar>
-          <Button
-            component={NavLink}
-            to="/portfolio"
-            sx={{
-              color: "white",
-              "&.active": {
-                backgroundColor: "#334155"
-              }
-            }}
-          >
-            Portfolio
-          </Button>
 
-          <Button
-            component={NavLink}
-            to="/ledger"
-            sx={{
-              color: "white",
-              "&.active": {
-                backgroundColor: "#334155"
-              }
-            }}
-          >
-            Cash Ledger
-          </Button>
+            {/* PORTFOLIO */}
+
+            <Button
+              component={NavLink}
+              to="/portfolio"
+              sx={{
+                color: "white",
+                "&.active": {
+                  backgroundColor: "#334155"
+                }
+              }}
+            >
+              Portfolio
+            </Button>
+
+
+            {/* CASH LEDGER */}
+
+            <Button
+              component={NavLink}
+              to="/ledger"
+              sx={{
+                color: "white",
+                "&.active": {
+                  backgroundColor: "#334155"
+                }
+              }}
+            >
+              Cash Ledger
+            </Button>
+
+          </Toolbar>
+
         </AppBar>
+
+
+        {/* MAIN APPLICATION CONTENT */}
 
         <Container maxWidth="xl">
 
           <Box sx={{ my: 4 }}>
 
-            <Routes>
-              <Route
-                path="/portfolio"
-                element={<Portfolio />}
-              />
 
-              <Route
-                path="/ledger"
-                element={<CashLedger />}
-              />
-              <Route
-                path="/settlements"
-                element={<Settlement />}
-              />
+            {/* LOADING INDICATOR */}
+
+            {loading && (
+
+              <LinearProgress sx={{ mb: 3 }} />
+
+            )}
+
+
+            {/* BACKEND CONNECTION ERROR */}
+
+            {!loaded && error && (
+
+              <Alert
+
+                severity="error"
+
+                sx={{ mb: 3 }}
+
+                action={
+
+                  <Button
+                    color="inherit"
+                    size="small"
+                    onClick={() =>
+                      dispatch(fetchTrades())
+                    }
+                  >
+                    Retry
+                  </Button>
+
+                }
+              >
+
+                {error}
+
+              </Alert>
+
+            )}
+
+
+            {/* APPLICATION ROUTES */}
+
+            <Routes>
 
               <Route
                 path="/"
@@ -172,6 +268,31 @@ function App() {
               <Route
                 path="/trades"
                 element={<TradeOrder />}
+              />
+
+              <Route
+                path="/settlements"
+                element={<Settlement />}
+              />
+
+              <Route
+                path="/portfolio"
+                element={<Portfolio />}
+              />
+
+              <Route
+                path="/ledger"
+                element={<CashLedger />}
+              />
+
+              <Route
+                path="*"
+                element={
+                  <Navigate
+                    to="/dashboard"
+                    replace
+                  />
+                }
               />
 
             </Routes>

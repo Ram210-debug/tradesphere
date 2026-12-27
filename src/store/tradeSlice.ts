@@ -1,14 +1,139 @@
-import { createSlice } from "@reduxjs/toolkit";
-import type { PayloadAction } from "@reduxjs/toolkit";
+import {
+    createSlice,
+    createAsyncThunk,
+    isAnyOf
+} from "@reduxjs/toolkit";
+
 import type { Trade } from "../types/Trade";
 
+import type { TradeRequest } from "../services/tradeApi";
+
+import * as tradeApi from "../services/tradeApi";
+
+
 interface TradeState {
+
     trades: Trade[];
+
+    loading: boolean;
+
+    saving: boolean;
+
+    loaded: boolean;
+
+    error: string | null;
 }
 
+
 const initialState: TradeState = {
-    trades: []
+
+    trades: [],
+
+    loading: false,
+
+    saving: false,
+
+    loaded: false,
+
+    error: null
 };
+
+
+// GET ALL TRADES
+
+export const fetchTrades = createAsyncThunk<
+    Trade[],
+    void,
+    { state: { trade: TradeState } }
+>(
+
+    "trade/fetchTrades",
+
+    async () => {
+
+        return await tradeApi.getTrades();
+    },
+
+    {
+        condition: (_, { getState }) => {
+
+            return !getState().trade.loading &&
+                !getState().trade.saving;
+        }
+    }
+);
+
+
+// CREATE TRADE
+
+export const submitTrade = createAsyncThunk(
+
+    "trade/submitTrade",
+
+    async (request: TradeRequest) => {
+
+        return await tradeApi.createTrade(request);
+    }
+);
+
+
+// EXECUTE TRADE
+
+export const executeTrade = createAsyncThunk(
+
+    "trade/executeTrade",
+
+    async (request: {
+        tradeId: string;
+        timestamp: string;
+    }) => {
+
+        return await tradeApi.executeTrade(
+            request.tradeId,
+            request.timestamp
+        );
+    }
+);
+
+
+// SETTLE TRADE
+
+export const settleTrade = createAsyncThunk(
+
+    "trade/settleTrade",
+
+    async (request: {
+        tradeId: string;
+        timestamp: string;
+    }) => {
+
+        return await tradeApi.settleTrade(
+            request.tradeId,
+            request.timestamp
+        );
+    }
+);
+
+
+// Update the corresponding Redux record
+function updateTrade(state: TradeState, trade: Trade) {
+
+    const index = state.trades.findIndex(
+        (item) => item.tradeId === trade.tradeId
+    );
+
+    if (index === -1) {
+
+        state.trades.push(trade);
+
+    } else {
+
+        state.trades[index] = trade;
+    }
+}
+
+
+// REDUX SLICE
 
 const tradeSlice = createSlice({
 
@@ -16,81 +141,107 @@ const tradeSlice = createSlice({
 
     initialState,
 
-    reducers: {
+    reducers: {},
 
-        addTrade: (state, action: PayloadAction<Trade>) => {
+    extraReducers: (builder) => {
 
-            state.trades.push(action.payload);
-        },
+        builder
 
-        executeTrade: (
-            state,
-            action: PayloadAction<{
-                tradeId: string;
-                executedAt: string;
-                settlementDate: string;
-            }>
-        ) => {
+            // Retrieve trades
+            .addCase(fetchTrades.pending, (state) => {
 
-            const trade = state.trades.find(
-                (item) =>
-                    item.tradeId === action.payload.tradeId
-            );
+                state.loading = true;
+                state.error = null;
+            })
 
-            if (trade && trade.status === "PENDING") {
+            .addCase(fetchTrades.fulfilled, (state, action) => {
 
-                trade.status = "EXECUTED";
+                state.loading = false;
+                state.loaded = true;
+                state.trades = action.payload;
+            })
 
-                trade.executedAt =
-                    action.payload.executedAt;
+            .addCase(fetchTrades.rejected, (state, action) => {
 
-                trade.settlementDate =
-                    action.payload.settlementDate;
-            }
-        },
+                state.loading = false;
+                state.error =
+                    action.error.message || "Unable to load trades";
+            })
 
-        settleTrade: (
-            state,
-            action: PayloadAction<{
-                tradeId: string;
-                settledAt: string;
-            }>
-        ) => {
 
-            const trade = state.trades.find(
-                (item) =>
-                    item.tradeId === action.payload.tradeId
-            );
+            // Create trade
+            .addCase(submitTrade.fulfilled, (state, action) => {
 
-            if (trade && trade.status === "EXECUTED") {
+                updateTrade(state, action.payload);
+            })
 
-                const time = action.payload.settledAt;
 
-                trade.status = "SETTLED";
-                trade.settledAt = time;
+            // Execute trade
+            .addCase(executeTrade.fulfilled, (state, action) => {
 
-                if (trade.tradeType === "BUY") {
+                updateTrade(state, action.payload);
+            })
 
-                    trade.cashDebitedAt = time;
-                    trade.sharesCreditedAt = time;
 
-                } else {
+            // Settle trade
+            .addCase(settleTrade.fulfilled, (state, action) => {
 
-                    trade.cashCreditedAt = time;
-                    trade.sharesDebitedAt = time;
+                updateTrade(state, action.payload);
+            })
+
+
+            // Handle pending write requests
+            .addMatcher(
+
+                isAnyOf(
+                    submitTrade.pending,
+                    executeTrade.pending,
+                    settleTrade.pending
+                ),
+
+                (state) => {
+
+                    state.saving = true;
+                    state.error = null;
                 }
+            )
 
-                trade.commissionDebitedAt =
-                    trade.commission > 0 ? time : null;
-            }
-        }
+
+            // Handle successful write requests
+            .addMatcher(
+
+                isAnyOf(
+                    submitTrade.fulfilled,
+                    executeTrade.fulfilled,
+                    settleTrade.fulfilled
+                ),
+
+                (state) => {
+
+                    state.saving = false;
+                }
+            )
+
+
+            // Handle failed write requests
+            .addMatcher(
+
+                isAnyOf(
+                    submitTrade.rejected,
+                    executeTrade.rejected,
+                    settleTrade.rejected
+                ),
+
+                (state, action) => {
+
+                    state.saving = false;
+
+                    state.error =
+                        action.error.message ||
+                        "Trade operation failed";
+                }
+            );
     }
 });
-
-export const {
-    addTrade,
-    executeTrade,
-    settleTrade
-} = tradeSlice.actions;
 
 export default tradeSlice.reducer;

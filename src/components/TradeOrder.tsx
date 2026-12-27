@@ -9,12 +9,11 @@ import {
     Divider,
     Alert
 } from "@mui/material";
+
 import { useState } from "react";
 import type { FormEvent } from "react";
-import type { Trade } from "../types/Trade";
 
 import TradeBlotter from "./TradeBlotter";
-import { calculateSettlementDate } from "../utils/settlement";
 
 import {
     useAppDispatch,
@@ -22,7 +21,7 @@ import {
 } from "../store/hooks";
 
 import {
-    addTrade,
+    submitTrade,
     executeTrade as executeTradeAction,
     settleTrade as settleTradeAction
 } from "../store/tradeSlice";
@@ -30,14 +29,23 @@ import {
 function TradeOrder() {
 
     // REDUX STATE
-    const trades = useAppSelector(
-        (state) => state.trade.trades
+
+    const {
+        trades,
+        loading,
+        saving,
+        loaded
+    } = useAppSelector(
+        (state) => state.trade
     );
 
     const dispatch = useAppDispatch();
 
+
     // LOCAL COMPONENT STATE
+
     const [company, setCompany] = useState("");
+
     const [tradeType, setTradeType] =
         useState<"BUY" | "SELL">("BUY");
 
@@ -48,11 +56,15 @@ function TradeOrder() {
     const [message, setMessage] = useState("");
     const [orderDate, setOrderDate] = useState("");
 
-    // Initial account information
+
+    // INITIAL ACCOUNT INFORMATION
+
     const initialBalance = 10000;
     const initialShares = 150;
 
-    // Calculate settled cash
+
+    // CALCULATE SETTLED CASH
+
     const settledBalance = trades
         .filter((trade) => trade.status === "SETTLED")
         .reduce(
@@ -63,7 +75,9 @@ function TradeOrder() {
             initialBalance
         );
 
-    // Calculate reserved cash
+
+    // CALCULATE RESERVED CASH
+
     const reservedCash = trades
         .filter((trade) =>
             trade.tradeType === "BUY" &&
@@ -79,7 +93,9 @@ function TradeOrder() {
 
     const availableBalance = settledBalance - reservedCash;
 
-    // Calculate settled shares
+
+    // CALCULATE SETTLED SHARES
+
     function getSettledShares(companyName: string) {
 
         const name = companyName.trim().toLowerCase();
@@ -101,7 +117,9 @@ function TradeOrder() {
             );
     }
 
-    // Calculate reserved shares
+
+    // CALCULATE RESERVED SHARES
+
     function getReservedShares(companyName: string) {
 
         return trades
@@ -125,9 +143,12 @@ function TradeOrder() {
     const settledShares = getSettledShares(accountCompany);
 
     const reservedShares = getReservedShares(accountCompany);
+
     const availableShares = settledShares - reservedShares;
 
-    // Calculate total commission
+
+    // CALCULATE TOTAL COMMISSION
+
     const totalCommission = trades
         .filter((trade) => trade.status === "SETTLED")
         .reduce(
@@ -135,7 +156,9 @@ function TradeOrder() {
             0
         );
 
-    // Transaction calculations
+
+    // TRANSACTION PREVIEW CALCULATIONS
+
     const tradeAmount = quantity * price;
 
     const netAmount = tradeType === "BUY"
@@ -143,214 +166,156 @@ function TradeOrder() {
         : tradeAmount - commission;
 
 
-    // FUNCTION 1: SUBMIT ORDER
+    // ERROR HANDLING FUNCTION
 
-    function handleSubmit(e: FormEvent<HTMLFormElement>) {
-
-        e.preventDefault();
-        setOrderDate("");
-
-        if (company.trim() === "") {
-            setMessage("Please enter a company name.");
-            return;
-        }
+    function getErrorMessage(error: unknown): string {
 
         if (
-            !Number.isInteger(quantity) ||
-            quantity <= 0 ||
-            !Number.isFinite(price) ||
-            price <= 0
+            typeof error === "object" &&
+            error !== null &&
+            "message" in error &&
+            typeof error.message === "string"
         ) {
-            setMessage("Invalid quantity or share price.");
-            return;
+
+            return error.message;
         }
 
-        if (!Number.isFinite(commission) || commission < 0) {
-            setMessage("Invalid brokerage commission.");
-            return;
-        }
-
-        if (
-            !Number.isFinite(tradeAmount) ||
-            !Number.isFinite(netAmount)
-        ) {
-            setMessage("Invalid transaction amount.");
-            return;
-        }
-
-        if (
-            tradeType === "BUY" &&
-            netAmount > availableBalance
-        ) {
-            setMessage("Insufficient funds.");
-            return;
-        }
-
-        const companyAvailableShares =
-            getSettledShares(company) -
-            getReservedShares(company);
-
-        if (
-            tradeType === "SELL" &&
-            quantity > companyAvailableShares
-        ) {
-            setMessage("Insufficient share holdings.");
-            return;
-        }
-
-        if (tradeType === "SELL" && netAmount < 0) {
-            setMessage("Commission exceeds trade amount.");
-            return;
-        }
-
-        const currentTime = new Date().toISOString();
-
-        const newTrade: Trade = {
-
-            tradeId: crypto.randomUUID(),
-            company: company.trim(),
-            tradeType: tradeType,
-            quantity: quantity,
-            price: price,
-            commission: commission,
-            tradeAmount: tradeAmount,
-            netAmount: netAmount,
-
-            orderPlacedAt: currentTime,
-            executedAt: null,
-            settlementDate: null,
-
-            cashDebitedAt: null,
-            cashCreditedAt: null,
-
-            sharesDebitedAt: null,
-            sharesCreditedAt: null,
-
-            commissionDebitedAt: null,
-            settledAt: null,
-
-            status: "PENDING"
-        };
-
-        // Store the trade in Redux
-        dispatch(addTrade(newTrade));
-
-        setOrderDate(currentTime);
-        setMessage("Trade order submitted successfully.");
+        return "Unable to process trade request.";
     }
 
 
-    // FUNCTION 2: EXECUTE TRADE
+    // FUNCTION 1: SUBMIT ORDER TO BACKEND
 
-    function executeTrade(
+    async function handleSubmit(
+        e: FormEvent<HTMLFormElement>
+    ) {
+
+        e.preventDefault();
+
+        if (loading || saving || !loaded) {
+            return;
+        }
+
+        setOrderDate("");
+        setMessage("");
+
+        try {
+
+            // Send order details to Spring Boot
+            const trade = await dispatch(
+
+                submitTrade({
+
+                    company: company.trim(),
+
+                    tradeType: tradeType,
+
+                    quantity: quantity,
+
+                    price: price,
+
+                    commission: commission
+                })
+
+            ).unwrap();
+
+            // Backend-generated order timestamp
+            setOrderDate(trade.orderPlacedAt);
+
+            setMessage(
+                "Trade order submitted successfully."
+            );
+
+        } catch (error) {
+
+            setMessage(getErrorMessage(error));
+        }
+    }
+
+
+    // FUNCTION 2: EXECUTE TRADE THROUGH BACKEND
+
+    async function executeTrade(
         tradeId: string,
         executionTime: string
     ) {
 
-        const trade = trades.find(
-            (item) => item.tradeId === tradeId
-        );
-
-        if (!trade || trade.status !== "PENDING") {
-            setMessage("Trade is not eligible for execution.");
+        if (loading || saving || !loaded) {
             return;
         }
 
-        const executionDate = new Date(executionTime);
+        setMessage("");
 
-        if (Number.isNaN(executionDate.getTime())) {
-            setMessage("Invalid execution date.");
-            return;
+        try {
+
+            const executionDate = new Date(executionTime);
+
+            if (Number.isNaN(executionDate.getTime())) {
+
+                throw new Error("Invalid execution time.");
+            }
+
+            // Send execution request to Spring Boot
+            await dispatch(
+
+                executeTradeAction({
+
+                    tradeId: tradeId,
+
+                    timestamp: executionDate.toISOString()
+                })
+
+            ).unwrap();
+
+            setMessage("Trade executed successfully.");
+
+        } catch (error) {
+
+            setMessage(getErrorMessage(error));
         }
-
-        if (executionDate < new Date(trade.orderPlacedAt)) {
-            setMessage("Execution cannot occur before order placement.");
-            return;
-        }
-
-        if (
-            executionDate.getDay() === 0 ||
-            executionDate.getDay() === 6
-        ) {
-            setMessage("Weekend execution is not supported.");
-            return;
-        }
-
-        const settlementDate =
-            calculateSettlementDate(executionDate);
-
-        // Dispatch execution action
-        dispatch(executeTradeAction({
-
-            tradeId: tradeId,
-
-            executedAt: executionDate.toISOString(),
-
-            settlementDate: settlementDate
-        }));
-
-        setMessage("Trade executed successfully.");
     }
 
 
-    // FUNCTION 3: SETTLE TRADE
+    // FUNCTION 3: SETTLE TRADE THROUGH BACKEND
 
-    function settleTrade(
+    async function settleTrade(
         tradeId: string,
         settlementTime: string
     ) {
 
-        const trade = trades.find(
-            (item) => item.tradeId === tradeId
-        );
-
-        if (!trade || trade.status !== "EXECUTED") {
-            setMessage("Trade is not eligible for settlement.");
+        if (loading || saving || !loaded) {
             return;
         }
 
-        if (!trade.settlementDate || !trade.executedAt) {
-            setMessage("Missing execution or settlement details.");
-            return;
+        setMessage("");
+
+        try {
+
+            const settlementDate = new Date(settlementTime);
+
+            if (Number.isNaN(settlementDate.getTime())) {
+
+                throw new Error("Invalid settlement time.");
+            }
+
+            // Send settlement request to Spring Boot
+            await dispatch(
+
+                settleTradeAction({
+
+                    tradeId: tradeId,
+
+                    timestamp: settlementDate.toISOString()
+                })
+
+            ).unwrap();
+
+            setMessage("Trade settled successfully.");
+
+        } catch (error) {
+
+            setMessage(getErrorMessage(error));
         }
-
-        const settlementDate = new Date(settlementTime);
-
-        if (Number.isNaN(settlementDate.getTime())) {
-            setMessage("Invalid settlement date.");
-            return;
-        }
-
-        if (
-            settlementDate <
-            new Date(`${trade.settlementDate}T00:00:00`)
-        ) {
-            setMessage("Settlement date has not been reached.");
-            return;
-        }
-
-        if (settlementDate < new Date(trade.executedAt)) {
-            setMessage("Settlement cannot occur before execution.");
-            return;
-        }
-
-        if (
-            settlementDate.getDay() === 0 ||
-            settlementDate.getDay() === 6
-        ) {
-            setMessage("Weekend settlement is not supported.");
-            return;
-        }
-
-        // Dispatch settlement action
-        dispatch(settleTradeAction({
-
-            tradeId: tradeId,
-
-            settledAt: settlementDate.toISOString()
-        }));
-
-        setMessage("Trade settled successfully.");
     }
 
 
@@ -363,6 +328,18 @@ function TradeOrder() {
             <Typography variant="h4" sx={{ mb: 3 }}>
                 Trade Orders
             </Typography>
+
+            {!loaded && (
+
+                <Alert severity="info" sx={{ mb: 3 }}>
+
+                    {loading
+                        ? "Loading trade records from backend..."
+                        : "Trade records have not been loaded. Check the backend connection."}
+
+                </Alert>
+            )}
+
 
             {/* CUSTOMER ACCOUNT CARDS */}
 
@@ -382,6 +359,7 @@ function TradeOrder() {
             >
 
                 <Card>
+
                     <CardContent>
 
                         <Typography color="text.secondary">
@@ -389,41 +367,62 @@ function TradeOrder() {
                         </Typography>
 
                         <Typography variant="h4">
-                            ${settledBalance.toFixed(2)}
+                            {loaded
+                                ? `$${settledBalance.toFixed(2)}`
+                                : "-"}
                         </Typography>
 
                     </CardContent>
+
                 </Card>
 
+
                 <Card>
+
                     <CardContent>
 
                         <Typography color="text.secondary">
                             Reserved Cash
                         </Typography>
 
-                        <Typography variant="h4" color="warning.main">
-                            ${reservedCash.toFixed(2)}
+                        <Typography
+                            variant="h4"
+                            color="warning.main"
+                        >
+                            {loaded
+                                ? `$${reservedCash.toFixed(2)}`
+                                : "-"}
                         </Typography>
 
                     </CardContent>
+
                 </Card>
 
+
                 <Card>
+
                     <CardContent>
 
                         <Typography color="text.secondary">
                             Available Cash
                         </Typography>
 
-                        <Typography variant="h4" color="success.main">
-                            ${availableBalance.toFixed(2)}
+                        <Typography
+                            variant="h4"
+                            color="success.main"
+                        >
+                            {loaded
+                                ? `$${availableBalance.toFixed(2)}`
+                                : "-"}
                         </Typography>
 
                     </CardContent>
+
                 </Card>
 
+
                 <Card>
+
                     <CardContent>
 
                         <Typography color="text.secondary">
@@ -431,13 +430,16 @@ function TradeOrder() {
                         </Typography>
 
                         <Typography variant="h4">
-                            {settledShares}
+                            {loaded ? settledShares : "-"}
                         </Typography>
 
                     </CardContent>
+
                 </Card>
 
+
                 <Card>
+
                     <CardContent>
 
                         <Typography color="text.secondary">
@@ -445,24 +447,31 @@ function TradeOrder() {
                         </Typography>
 
                         <Typography variant="h4">
-                            {reservedShares}
+                            {loaded ? reservedShares : "-"}
                         </Typography>
 
                     </CardContent>
+
                 </Card>
 
+
                 <Card>
+
                     <CardContent>
 
                         <Typography color="text.secondary">
                             Available Shares
                         </Typography>
 
-                        <Typography variant="h4" color="success.main">
-                            {availableShares}
+                        <Typography
+                            variant="h4"
+                            color="success.main"
+                        >
+                            {loaded ? availableShares : "-"}
                         </Typography>
 
                     </CardContent>
+
                 </Card>
 
             </Box>
@@ -506,6 +515,7 @@ function TradeOrder() {
                                 fullWidth
                             />
 
+
                             <TextField
                                 select
                                 label="Trade Type"
@@ -528,6 +538,7 @@ function TradeOrder() {
 
                             </TextField>
 
+
                             <TextField
                                 label="Quantity"
                                 type="number"
@@ -536,10 +547,14 @@ function TradeOrder() {
                                     setQuantity(Number(e.target.value))
                                 }
                                 slotProps={{
-                                    htmlInput: { min: 1, step: 1 }
+                                    htmlInput: {
+                                        min: 1,
+                                        step: 1
+                                    }
                                 }}
                                 fullWidth
                             />
+
 
                             <TextField
                                 label="Price per Share ($)"
@@ -549,57 +564,82 @@ function TradeOrder() {
                                     setPrice(Number(e.target.value))
                                 }
                                 slotProps={{
-                                    htmlInput: { min: 0.01, step: 0.01 }
+                                    htmlInput: {
+                                        min: 0.01,
+                                        step: 0.01
+                                    }
                                 }}
                                 fullWidth
                             />
+
 
                             <TextField
                                 label="Brokerage Commission ($)"
                                 type="number"
                                 value={commission}
                                 onChange={(e) =>
-                                    setCommission(
-                                        Number(e.target.value)
-                                    )
+                                    setCommission(Number(e.target.value))
                                 }
                                 slotProps={{
-                                    htmlInput: { min: 0, step: 0.01 }
+                                    htmlInput: {
+                                        min: 0,
+                                        step: 0.01
+                                    }
                                 }}
                                 fullWidth
                             />
 
                         </Box>
 
+
                         <Divider sx={{ my: 3 }} />
 
+
                         <Typography variant="h6">
+
                             Trade Amount: ${tradeAmount.toFixed(2)}
+
                         </Typography>
+
 
                         <Typography
                             variant="h5"
                             color="primary"
                             sx={{ my: 2 }}
                         >
+
                             {tradeType === "BUY"
                                 ? "Total Payable"
                                 : "Net Proceeds"}:
+
                             ${netAmount.toFixed(2)}
+
                         </Typography>
 
+
                         <Button
+
                             type="submit"
+
                             variant="contained"
+
                             size="large"
+
+                            disabled={loading || saving || !loaded}
+
                             color={
                                 tradeType === "BUY"
                                     ? "success"
                                     : "error"
                             }
                         >
-                            Submit {tradeType} Order
+
+                            {saving
+                                ? "Processing..."
+                                : `Submit ${tradeType} Order`}
+
                         </Button>
+
 
                         {message && (
 
@@ -611,10 +651,13 @@ function TradeOrder() {
                                 }
                                 sx={{ mt: 2 }}
                             >
+
                                 {message}
+
                             </Alert>
 
                         )}
+
 
                         {orderDate && (
 
@@ -622,8 +665,13 @@ function TradeOrder() {
                                 color="text.secondary"
                                 sx={{ mt: 2 }}
                             >
+
                                 Order Placed At:{" "}
-                                {new Date(orderDate).toLocaleString()}
+
+                                {new Date(
+                                    orderDate
+                                ).toLocaleString()}
+
                             </Typography>
 
                         )}
@@ -646,7 +694,9 @@ function TradeOrder() {
                     </Typography>
 
                     <Typography variant="h4">
-                        ${totalCommission.toFixed(2)}
+                        {loaded
+                            ? `$${totalCommission.toFixed(2)}`
+                            : "-"}
                     </Typography>
 
                 </CardContent>
@@ -661,9 +711,13 @@ function TradeOrder() {
                 <CardContent>
 
                     <TradeBlotter
+
                         trades={trades}
+
                         onExecute={executeTrade}
+
                         onSettle={settleTrade}
+
                     />
 
                 </CardContent>
