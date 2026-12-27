@@ -18,6 +18,8 @@ import {
   createTheme
 } from "@mui/material";
 import Settlement from "./pages/Settlement";
+import Portfolio from "./pages/Portfolio";
+import CashLedger from "./pages/CashLedger";
 
 import ShowChartIcon from "@mui/icons-material/ShowChart";
 
@@ -106,7 +108,31 @@ function App() {
             </Button>
 
           </Toolbar>
+          <Button
+            component={NavLink}
+            to="/portfolio"
+            sx={{
+              color: "white",
+              "&.active": {
+                backgroundColor: "#334155"
+              }
+            }}
+          >
+            Portfolio
+          </Button>
 
+          <Button
+            component={NavLink}
+            to="/ledger"
+            sx={{
+              color: "white",
+              "&.active": {
+                backgroundColor: "#334155"
+              }
+            }}
+          >
+            Cash Ledger
+          </Button>
         </AppBar>
 
         <Container maxWidth="xl">
@@ -114,6 +140,15 @@ function App() {
           <Box sx={{ my: 4 }}>
 
             <Routes>
+              <Route
+                path="/portfolio"
+                element={<Portfolio />}
+              />
+
+              <Route
+                path="/ledger"
+                element={<CashLedger />}
+              />
               <Route
                 path="/settlements"
                 element={<Settlement />}
