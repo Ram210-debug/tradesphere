@@ -1,106 +1,251 @@
 import type { Trade } from "../types/Trade";
+import { gql } from "@apollo/client";
+import apolloClient from "./apolloClient";
 
-const BASE_URL = "/api/trades";
-
+// Trade request interface
 export interface TradeRequest {
-
     company: string;
-
     tradeType: "BUY" | "SELL";
-
     quantity: number;
-
     price: number;
-
     commission: number;
 }
 
-// Common HTTP request function
-async function request<T>(
-    url: string,
-    options?: RequestInit
-): Promise<T> {
+// GraphQL response type
+type GraphQLTrade = Omit<
+    Trade,
+    "price" | "commission" | "tradeAmount" | "netAmount"
+> & {
+    price: string;
+    commission: string;
+    tradeAmount: string;
+    netAmount: string;
+};
 
-    const response = await fetch(url, options);
-
-    if (!response.ok) {
-
-        const error = await response.json().catch(() => null);
-
-        throw new Error(
-            error?.detail ||
-            error?.message ||
-            error?.error ||
-            `Request failed: ${response.status}`
-        );
-    }
-
-    return response.json();
+// Response interfaces
+interface GetTradesResponse {
+    trades: GraphQLTrade[];
 }
 
+interface CreateTradeResponse {
+    createTrade: GraphQLTrade;
+}
+
+interface ExecuteTradeResponse {
+    executeTrade: GraphQLTrade;
+}
+
+interface SettleTradeResponse {
+    settleTrade: GraphQLTrade;
+}
+
+// Reusable GraphQL fragment
+const TRADE_FIELDS = gql`
+    fragment TradeFields on Trade {
+        tradeId
+        company
+        tradeType
+        quantity
+        price
+        commission
+        tradeAmount
+        netAmount
+
+        orderPlacedAt
+        executedAt
+        settlementDate
+
+        cashDebitedAt
+        cashCreditedAt
+
+        sharesDebitedAt
+        sharesCreditedAt
+
+        commissionDebitedAt
+        settledAt
+
+        status
+    }
+`;
 
 // Retrieve all trades
-export function getTrades(): Promise<Trade[]> {
+const GET_TRADES = gql`
+    query GetTrades {
+        trades {
+            ...TradeFields
+        }
+    }
 
-    return request<Trade[]>(BASE_URL);
+    ${TRADE_FIELDS}
+`;
+
+// Create trade mutation
+const CREATE_TRADE = gql`
+    mutation CreateTrade($input: TradeInput!) {
+        createTrade(input: $input) {
+            ...TradeFields
+        }
+    }
+
+    ${TRADE_FIELDS}
+`;
+
+// Execute trade mutation
+const EXECUTE_TRADE = gql`
+    mutation ExecuteTrade(
+        $tradeId: ID!,
+        $timestamp: String!
+    ) {
+        executeTrade(
+            tradeId: $tradeId,
+            timestamp: $timestamp
+        ) {
+            ...TradeFields
+        }
+    }
+
+    ${TRADE_FIELDS}
+`;
+
+// Settle trade mutation
+const SETTLE_TRADE = gql`
+    mutation SettleTrade(
+        $tradeId: ID!,
+        $timestamp: String!
+    ) {
+        settleTrade(
+            tradeId: $tradeId,
+            timestamp: $timestamp
+        ) {
+            ...TradeFields
+        }
+    }
+
+    ${TRADE_FIELDS}
+`;
+
+// Convert GraphQL response to existing Trade type
+function mapGraphQLTrade(trade: GraphQLTrade): Trade {
+
+    return {
+        tradeId: trade.tradeId,
+        company: trade.company,
+        tradeType: trade.tradeType,
+        quantity: trade.quantity,
+
+        price: Number(trade.price),
+        commission: Number(trade.commission),
+        tradeAmount: Number(trade.tradeAmount),
+        netAmount: Number(trade.netAmount),
+
+        orderPlacedAt: trade.orderPlacedAt,
+        executedAt: trade.executedAt,
+        settlementDate: trade.settlementDate,
+
+        cashDebitedAt: trade.cashDebitedAt,
+        cashCreditedAt: trade.cashCreditedAt,
+
+        sharesDebitedAt: trade.sharesDebitedAt,
+        sharesCreditedAt: trade.sharesCreditedAt,
+
+        commissionDebitedAt: trade.commissionDebitedAt,
+        settledAt: trade.settledAt,
+
+        status: trade.status
+    };
 }
 
+// Retrieve all trades
+export async function getTrades(): Promise<Trade[]> {
 
-// Submit order
-export function createTrade(
+    const result =
+        await apolloClient.query<GetTradesResponse>({
+            query: GET_TRADES,
+            fetchPolicy: "no-cache"
+        });
+
+    if (!result.data) {
+        throw new Error("Unable to retrieve trades.");
+    }
+
+    return result.data.trades.map(mapGraphQLTrade);
+}
+
+// Submit BUY or SELL order
+export async function createTrade(
     trade: TradeRequest
 ): Promise<Trade> {
 
-    return request<Trade>(BASE_URL, {
+    const result =
+        await apolloClient.mutate<CreateTradeResponse>({
+            mutation: CREATE_TRADE,
 
-        method: "POST",
+            variables: {
+                input: {
+                    company: trade.company,
+                    tradeType: trade.tradeType,
+                    quantity: trade.quantity,
+                    price: String(trade.price),
+                    commission: String(trade.commission)
+                }
+            },
 
-        headers: {
-            "Content-Type": "application/json"
-        },
+            fetchPolicy: "no-cache"
+        });
 
-        body: JSON.stringify(trade)
-    });
+    if (!result.data?.createTrade) {
+        throw new Error("Unable to create trade.");
+    }
+
+    return mapGraphQLTrade(result.data.createTrade);
 }
-
 
 // Execute trade
-export function executeTrade(
+export async function executeTrade(
     tradeId: string,
     timestamp: string
 ): Promise<Trade> {
 
-    return request<Trade>(
-        `${BASE_URL}/${tradeId}/execute`,
-        {
-            method: "POST",
+    const result =
+        await apolloClient.mutate<ExecuteTradeResponse>({
+            mutation: EXECUTE_TRADE,
 
-            headers: {
-                "Content-Type": "application/json"
+            variables: {
+                tradeId,
+                timestamp
             },
 
-            body: JSON.stringify({ timestamp })
-        }
-    );
+            fetchPolicy: "no-cache"
+        });
+
+    if (!result.data?.executeTrade) {
+        throw new Error("Unable to execute trade.");
+    }
+
+    return mapGraphQLTrade(result.data.executeTrade);
 }
 
-
 // Settle trade
-export function settleTrade(
+export async function settleTrade(
     tradeId: string,
     timestamp: string
 ): Promise<Trade> {
 
-    return request<Trade>(
-        `${BASE_URL}/${tradeId}/settle`,
-        {
-            method: "POST",
+    const result =
+        await apolloClient.mutate<SettleTradeResponse>({
+            mutation: SETTLE_TRADE,
 
-            headers: {
-                "Content-Type": "application/json"
+            variables: {
+                tradeId,
+                timestamp
             },
 
-            body: JSON.stringify({ timestamp })
-        }
-    );
+            fetchPolicy: "no-cache"
+        });
+
+    if (!result.data?.settleTrade) {
+        throw new Error("Unable to settle trade.");
+    }
+
+    return mapGraphQLTrade(result.data.settleTrade);
 }

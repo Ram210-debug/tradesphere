@@ -1,0 +1,57 @@
+type Query {
+    trades: [Trade!]!
+    tradeById(tradeId: ID!): Trade
+    tradesByStatus(status: TradeStatus!): [Trade!]!
+}
+
+type Mutation {
+    createTrade(input: TradeInput!): Trade!
+    executeTrade(tradeId: ID!, timestamp: String!): Trade!
+    settleTrade(tradeId: ID!, timestamp: String!): Trade!
+}
+
+input TradeInput {
+    company: String!
+    tradeType: TradeType!
+    quantity: Int!
+    price: String!
+    commission: String!
+}
+
+type Trade {
+    tradeId: ID!
+    company: String!
+    tradeType: TradeType!
+    quantity: Int!
+    price: String!
+    commission: String!
+    tradeAmount: String!
+    netAmount: String!
+
+    orderPlacedAt: String!
+    executedAt: String
+    settlementDate: String
+
+    cashDebitedAt: String
+    cashCreditedAt: String
+
+    sharesDebitedAt: String
+    sharesCreditedAt: String
+
+    commissionDebitedAt: String
+    settledAt: String
+
+    status: TradeStatus!
+}
+
+enum TradeType {
+    BUY
+    SELL
+}
+
+enum TradeStatus {
+    PENDING
+    EXECUTED
+    SETTLED
+    FAILED
+}
