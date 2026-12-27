@@ -5,43 +5,55 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.tradesphere.backend.dto.TradeRequest;
 import com.tradesphere.backend.model.Trade;
+import com.tradesphere.backend.repository.TradeRepository;
 
 @Service
 public class TradeService {
 
-    // Temporary in-memory storage
-    private final List<Trade> trades = new ArrayList<>();
+    // MongoDB repository
+    private final TradeRepository tradeRepository;
 
     // Market timezone
     private final ZoneId marketZone
             = ZoneId.of("America/New_York");
 
-    // Initial customer account information
+    // Initial customer account
     private final BigDecimal initialBalance
             = new BigDecimal("10000.00");
 
     private final int initialShares = 150;
 
-    // METHOD 1: RETRIEVE ALL TRADES
+    // Constructor dependency injection
+    public TradeService(TradeRepository tradeRepository) {
+
+        this.tradeRepository = tradeRepository;
+    }
+
+    // METHOD 1: RETRIEVE ALL TRADES FROM MONGODB
     public synchronized List<Trade> getAllTrades() {
 
-        return List.copyOf(trades);
+        return tradeRepository.findAll(
+                Sort.by("orderPlacedAt", "tradeId").ascending()
+        );
     }
 
     // METHOD 2: CALCULATE AVAILABLE CASH
     private BigDecimal getAvailableBalance() {
 
         BigDecimal availableBalance = initialBalance;
+
+        List<Trade> trades = tradeRepository.findAll();
 
         for (Trade trade : trades) {
 
@@ -60,7 +72,7 @@ public class TradeService {
                 }
             }
 
-            // Reserve cash for unsettled BUY trades
+            // Reserve funds for unsettled BUY orders
             if (trade.tradeType() == Trade.TradeType.BUY
                     && (trade.status() == Trade.Status.PENDING
                     || trade.status() == Trade.Status.EXECUTED)) {
@@ -74,21 +86,22 @@ public class TradeService {
     }
 
     // METHOD 3: CALCULATE AVAILABLE SHARES
-    private int getAvailableShares(String company) {
+    private long getAvailableShares(String company) {
 
-        int shares = company.equalsIgnoreCase("Fiserv")
+        long shares = company.equalsIgnoreCase("Fiserv")
                 ? initialShares
                 : 0;
 
+        List<Trade> trades = tradeRepository.findAll();
+
         for (Trade trade : trades) {
 
-            // Ignore unrelated companies
             if (!trade.company().equalsIgnoreCase(company)) {
 
                 continue;
             }
 
-            // Calculate settled shares
+            // Calculate settled holdings
             if (trade.status() == Trade.Status.SETTLED) {
 
                 if (trade.tradeType() == Trade.TradeType.BUY) {
@@ -101,7 +114,7 @@ public class TradeService {
                 }
             }
 
-            // Reserve shares for unsettled SELL trades
+            // Reserve securities for unsettled SELL orders
             if (trade.tradeType() == Trade.TradeType.SELL
                     && (trade.status() == Trade.Status.PENDING
                     || trade.status() == Trade.Status.EXECUTED)) {
@@ -114,20 +127,15 @@ public class TradeService {
     }
 
     // METHOD 4: FIND TRADE BY ID
-    private int findTradeIndex(String tradeId) {
+    private Trade findTradeById(String tradeId) {
 
-        for (int i = 0; i < trades.size(); i++) {
-
-            if (trades.get(i).tradeId().equals(tradeId)) {
-
-                return i;
-            }
-        }
-
-        throw new ResponseStatusException(
-                HttpStatus.NOT_FOUND,
-                "Trade not found"
-        );
+        return tradeRepository.findById(tradeId)
+                .orElseThrow(()
+                        -> new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Trade not found"
+                        )
+                );
     }
 
     // METHOD 5: CREATE TRADE ORDER
@@ -169,7 +177,7 @@ public class TradeService {
             );
         }
 
-        // Validate commission
+        // Validate brokerage commission
         if (netAmount.compareTo(BigDecimal.ZERO) < 0) {
 
             throw new ResponseStatusException(
@@ -178,7 +186,7 @@ public class TradeService {
             );
         }
 
-        // Create new trade
+        // Create trade object
         Trade trade = new Trade(
                 UUID.randomUUID().toString(),
                 company,
@@ -188,8 +196,8 @@ public class TradeService {
                 request.commission(),
                 tradeAmount,
                 netAmount,
-                // Order timestamp
-                Instant.now(),
+                // Order placed timestamp
+                Instant.now().truncatedTo(ChronoUnit.MILLIS),
                 // Execution and settlement date
                 null,
                 null,
@@ -205,10 +213,8 @@ public class TradeService {
                 Trade.Status.PENDING
         );
 
-        // Store trade
-        trades.add(trade);
-
-        return trade;
+        // Insert trade into MongoDB
+        return tradeRepository.insert(trade);
     }
 
     // METHOD 6: CALCULATE T+1 SETTLEMENT DATE
@@ -221,9 +227,11 @@ public class TradeService {
                 .toLocalDate()
                 .plusDays(1);
 
-        // Skip Saturdays and Sundays
-        while (settlementDate.getDayOfWeek() == DayOfWeek.SATURDAY
-                || settlementDate.getDayOfWeek() == DayOfWeek.SUNDAY) {
+        // Skip weekends
+        while (settlementDate.getDayOfWeek()
+                == DayOfWeek.SATURDAY
+                || settlementDate.getDayOfWeek()
+                == DayOfWeek.SUNDAY) {
 
             settlementDate = settlementDate.plusDays(1);
         }
@@ -237,12 +245,10 @@ public class TradeService {
             Instant executionTime
     ) {
 
-        // Find existing trade
-        int index = findTradeIndex(tradeId);
+        // Retrieve existing trade from MongoDB
+        Trade trade = findTradeById(tradeId);
 
-        Trade trade = trades.get(index);
-
-        // Validate trade status
+        // Validate current status
         if (trade.status() != Trade.Status.PENDING) {
 
             throw new ResponseStatusException(
@@ -251,7 +257,7 @@ public class TradeService {
             );
         }
 
-        // Validate execution timestamp
+        // Validate execution time
         if (executionTime.isBefore(trade.orderPlacedAt())) {
 
             throw new ResponseStatusException(
@@ -260,7 +266,6 @@ public class TradeService {
             );
         }
 
-        // Retrieve execution day in Eastern Time
         DayOfWeek executionDay = executionTime
                 .atZone(marketZone)
                 .getDayOfWeek();
@@ -275,11 +280,10 @@ public class TradeService {
             );
         }
 
-        // Calculate T+1 settlement date
         LocalDate settlementDate
                 = calculateSettlementDate(executionTime);
 
-        // Create updated trade object
+        // Create updated trade
         Trade executedTrade = new Trade(
                 trade.tradeId(),
                 trade.company(),
@@ -290,24 +294,19 @@ public class TradeService {
                 trade.tradeAmount(),
                 trade.netAmount(),
                 trade.orderPlacedAt(),
-                executionTime,
+                executionTime.truncatedTo(ChronoUnit.MILLIS),
                 settlementDate,
-                // Cash debit and credit
                 null,
                 null,
-                // Shares debit and credit
                 null,
                 null,
-                // Commission and settlement timestamps
                 null,
                 null,
                 Trade.Status.EXECUTED
         );
 
-        // Replace existing trade
-        trades.set(index, executedTrade);
-
-        return executedTrade;
+        // Update MongoDB document
+        return tradeRepository.save(executedTrade);
     }
 
     // METHOD 8: SETTLE TRADE
@@ -316,12 +315,10 @@ public class TradeService {
             Instant settlementTime
     ) {
 
-        // Find existing trade
-        int index = findTradeIndex(tradeId);
+        // Retrieve trade from MongoDB
+        Trade trade = findTradeById(tradeId);
 
-        Trade trade = trades.get(index);
-
-        // Validate trade status
+        // Validate status
         if (trade.status() != Trade.Status.EXECUTED) {
 
             throw new ResponseStatusException(
@@ -330,7 +327,7 @@ public class TradeService {
             );
         }
 
-        // Validate settlement details
+        // Validate settlement information
         if (trade.executedAt() == null
                 || trade.settlementDate() == null) {
 
@@ -340,7 +337,6 @@ public class TradeService {
             );
         }
 
-        // Convert timestamp to market date
         LocalDate actualSettlementDate = settlementTime
                 .atZone(marketZone)
                 .toLocalDate();
@@ -369,9 +365,13 @@ public class TradeService {
             );
         }
 
-        // Determine transaction type
+        // Determine BUY or SELL
         boolean isBuy
                 = trade.tradeType() == Trade.TradeType.BUY;
+
+        // Match MongoDB timestamp precision
+        Instant settledTime
+                = settlementTime.truncatedTo(ChronoUnit.MILLIS);
 
         // Create settled trade object
         Trade settledTrade = new Trade(
@@ -387,25 +387,23 @@ public class TradeService {
                 trade.executedAt(),
                 trade.settlementDate(),
                 // Cash debited at
-                isBuy ? settlementTime : null,
+                isBuy ? settledTime : null,
                 // Cash credited at
-                isBuy ? null : settlementTime,
+                isBuy ? null : settledTime,
                 // Shares debited at
-                isBuy ? null : settlementTime,
+                isBuy ? null : settledTime,
                 // Shares credited at
-                isBuy ? settlementTime : null,
-                // Brokerage commission debited at
+                isBuy ? settledTime : null,
+                // Commission debited at
                 trade.commission().signum() > 0
-                ? settlementTime
+                ? settledTime
                 : null,
                 // Settlement completed at
-                settlementTime,
+                settledTime,
                 Trade.Status.SETTLED
         );
 
-        // Replace existing trade
-        trades.set(index, settledTrade);
-
-        return settledTrade;
+        // Save final settlement in MongoDB
+        return tradeRepository.save(settledTrade);
     }
 }
