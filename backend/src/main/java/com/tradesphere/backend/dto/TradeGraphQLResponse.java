@@ -20,8 +20,15 @@ public record TradeGraphQLResponse(
         String sharesCreditedAt,
         String commissionDebitedAt,
         String settledAt,
-        String status
-        ) {
+        String status,
+
+        // Audit information
+        String createdBy,
+        String executedBy,
+        String settledBy,
+        String executionRecordedAt,
+        String settlementRecordedAt
+) {
 
     public static TradeGraphQLResponse fromTrade(Trade trade) {
 
@@ -43,7 +50,13 @@ public record TradeGraphQLResponse(
                 format(trade.sharesCreditedAt()),
                 format(trade.commissionDebitedAt()),
                 format(trade.settledAt()),
-                trade.status().name()
+                trade.status().name(),
+
+                trade.createdBy(),
+                trade.executedBy(),
+                trade.settledBy(),
+                format(trade.executionRecordedAt()),
+                format(trade.settlementRecordedAt())
         );
     }
 

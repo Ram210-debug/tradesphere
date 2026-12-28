@@ -9,6 +9,12 @@ export interface Trade {
     tradeAmount: number;
     netAmount: number;
     orderPlacedAt: string;
+    createdBy: string | null;
+    executedBy: string | null;
+    settledBy: string | null;
+
+    executionRecordedAt: string | null;
+    settlementRecordedAt: string | null;
 
     executedAt: string | null;
     settlementDate: string | null;

@@ -42,6 +42,13 @@ type Trade {
     settledAt: String
 
     status: TradeStatus!
+
+    # Audit fields remain nullable for existing historical records
+    createdBy: String
+    executedBy: String
+    settledBy: String
+    executionRecordedAt: String
+    settlementRecordedAt: String
 }
 
 enum TradeType {

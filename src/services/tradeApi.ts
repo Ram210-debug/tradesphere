@@ -2,7 +2,9 @@ import type { Trade } from "../types/Trade";
 import { gql } from "@apollo/client";
 import apolloClient from "./apolloClient";
 
-// Trade request interface
+
+// TRADE REQUEST INTERFACE
+
 export interface TradeRequest {
     company: string;
     tradeType: "BUY" | "SELL";
@@ -11,7 +13,9 @@ export interface TradeRequest {
     commission: number;
 }
 
-// GraphQL response type
+
+// GRAPHQL RESPONSE TYPE
+
 type GraphQLTrade = Omit<
     Trade,
     "price" | "commission" | "tradeAmount" | "netAmount"
@@ -22,7 +26,9 @@ type GraphQLTrade = Omit<
     netAmount: string;
 };
 
-// Response interfaces
+
+// RESPONSE INTERFACES
+
 interface GetTradesResponse {
     trades: GraphQLTrade[];
 }
@@ -39,9 +45,12 @@ interface SettleTradeResponse {
     settleTrade: GraphQLTrade;
 }
 
-// Reusable GraphQL fragment
+
+// REUSABLE GRAPHQL FRAGMENT
+
 const TRADE_FIELDS = gql`
     fragment TradeFields on Trade {
+
         tradeId
         company
         tradeType
@@ -65,142 +74,217 @@ const TRADE_FIELDS = gql`
         settledAt
 
         status
+
+        createdBy
+        executedBy
+        settledBy
+        executionRecordedAt
+        settlementRecordedAt
+
     }
 `;
 
-// Retrieve all trades
+
+// RETRIEVE ALL TRADES QUERY
+
 const GET_TRADES = gql`
     query GetTrades {
+
         trades {
             ...TradeFields
         }
+
     }
 
     ${TRADE_FIELDS}
 `;
 
-// Create trade mutation
+
+// CREATE TRADE MUTATION
+
 const CREATE_TRADE = gql`
     mutation CreateTrade($input: TradeInput!) {
+
         createTrade(input: $input) {
             ...TradeFields
         }
+
     }
 
     ${TRADE_FIELDS}
 `;
 
-// Execute trade mutation
+
+// EXECUTE TRADE MUTATION
+
 const EXECUTE_TRADE = gql`
     mutation ExecuteTrade(
         $tradeId: ID!,
         $timestamp: String!
     ) {
+
         executeTrade(
             tradeId: $tradeId,
             timestamp: $timestamp
         ) {
             ...TradeFields
         }
+
     }
 
     ${TRADE_FIELDS}
 `;
 
-// Settle trade mutation
+
+// SETTLE TRADE MUTATION
+
 const SETTLE_TRADE = gql`
     mutation SettleTrade(
         $tradeId: ID!,
         $timestamp: String!
     ) {
+
         settleTrade(
             tradeId: $tradeId,
             timestamp: $timestamp
         ) {
             ...TradeFields
         }
+
     }
 
     ${TRADE_FIELDS}
 `;
 
-// Convert GraphQL response to existing Trade type
+
+// CONVERT GRAPHQL RESPONSE TO FRONTEND TRADE TYPE
+
 function mapGraphQLTrade(trade: GraphQLTrade): Trade {
 
     return {
+
         tradeId: trade.tradeId,
         company: trade.company,
         tradeType: trade.tradeType,
         quantity: trade.quantity,
+
+        // Convert financial strings into numbers
 
         price: Number(trade.price),
         commission: Number(trade.commission),
         tradeAmount: Number(trade.tradeAmount),
         netAmount: Number(trade.netAmount),
 
+        // Trade lifecycle timestamps
+
         orderPlacedAt: trade.orderPlacedAt,
         executedAt: trade.executedAt,
         settlementDate: trade.settlementDate,
 
+        // Cash transaction timestamps
+
         cashDebitedAt: trade.cashDebitedAt,
         cashCreditedAt: trade.cashCreditedAt,
+
+        // Share transaction timestamps
 
         sharesDebitedAt: trade.sharesDebitedAt,
         sharesCreditedAt: trade.sharesCreditedAt,
 
+        // Commission and settlement timestamps
+
         commissionDebitedAt: trade.commissionDebitedAt,
         settledAt: trade.settledAt,
 
-        status: trade.status
+        // Trade status
+
+        status: trade.status,
+
+        // Audit information
+
+        createdBy: trade.createdBy ?? null,
+        executedBy: trade.executedBy ?? null,
+        settledBy: trade.settledBy ?? null,
+
+        executionRecordedAt:
+            trade.executionRecordedAt ?? null,
+
+        settlementRecordedAt:
+            trade.settlementRecordedAt ?? null
+
     };
 }
 
-// Retrieve all trades
+
+// RETRIEVE ALL TRADES
+
 export async function getTrades(): Promise<Trade[]> {
 
-    const result =
-        await apolloClient.query<GetTradesResponse>({
-            query: GET_TRADES,
-            fetchPolicy: "no-cache"
-        });
+    const result = await apolloClient.query<GetTradesResponse>({
+
+        query: GET_TRADES,
+
+        fetchPolicy: "no-cache"
+
+    });
 
     if (!result.data) {
-        throw new Error("Unable to retrieve trades.");
+
+        throw new Error(
+            "No trade data received from GraphQL."
+        );
     }
 
     return result.data.trades.map(mapGraphQLTrade);
 }
 
-// Submit BUY or SELL order
+
+// CREATE A NEW TRADE
+
 export async function createTrade(
     trade: TradeRequest
 ): Promise<Trade> {
 
     const result =
         await apolloClient.mutate<CreateTradeResponse>({
+
             mutation: CREATE_TRADE,
 
             variables: {
-                input: {
-                    company: trade.company,
-                    tradeType: trade.tradeType,
-                    quantity: trade.quantity,
-                    price: String(trade.price),
-                    commission: String(trade.commission)
-                }
-            },
 
-            fetchPolicy: "no-cache"
+                input: {
+
+                    company: trade.company,
+
+                    tradeType: trade.tradeType,
+
+                    quantity: trade.quantity,
+
+                    price: String(trade.price),
+
+                    commission: String(trade.commission)
+
+                }
+
+            }
+
         });
 
     if (!result.data?.createTrade) {
-        throw new Error("Unable to create trade.");
+
+        throw new Error(
+            "Failed to create trade."
+        );
     }
 
-    return mapGraphQLTrade(result.data.createTrade);
+    return mapGraphQLTrade(
+        result.data.createTrade
+    );
 }
 
-// Execute trade
+
+// EXECUTE TRADE
+
 export async function executeTrade(
     tradeId: string,
     timestamp: string
@@ -208,24 +292,34 @@ export async function executeTrade(
 
     const result =
         await apolloClient.mutate<ExecuteTradeResponse>({
+
             mutation: EXECUTE_TRADE,
 
             variables: {
-                tradeId,
-                timestamp
-            },
 
-            fetchPolicy: "no-cache"
+                tradeId,
+
+                timestamp
+
+            }
+
         });
 
     if (!result.data?.executeTrade) {
-        throw new Error("Unable to execute trade.");
+
+        throw new Error(
+            "Failed to execute trade."
+        );
     }
 
-    return mapGraphQLTrade(result.data.executeTrade);
+    return mapGraphQLTrade(
+        result.data.executeTrade
+    );
 }
 
-// Settle trade
+
+// SETTLE TRADE
+
 export async function settleTrade(
     tradeId: string,
     timestamp: string
@@ -233,19 +327,27 @@ export async function settleTrade(
 
     const result =
         await apolloClient.mutate<SettleTradeResponse>({
+
             mutation: SETTLE_TRADE,
 
             variables: {
-                tradeId,
-                timestamp
-            },
 
-            fetchPolicy: "no-cache"
+                tradeId,
+
+                timestamp
+
+            }
+
         });
 
     if (!result.data?.settleTrade) {
-        throw new Error("Unable to settle trade.");
+
+        throw new Error(
+            "Failed to settle trade."
+        );
     }
 
-    return mapGraphQLTrade(result.data.settleTrade);
+    return mapGraphQLTrade(
+        result.data.settleTrade
+    );
 }

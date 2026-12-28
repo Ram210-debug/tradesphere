@@ -15,6 +15,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.tradesphere.backend.dto.TradeRequest;
@@ -37,6 +41,28 @@ public class TradeService {
     public TradeService(TradeRepository tradeRepository) {
 
         this.tradeRepository = tradeRepository;
+    }
+
+    // Resolve the authenticated actor from Spring Security, not client input
+    private String currentUsername() {
+
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+
+            throw new AccessDeniedException("Authenticated user required");
+        }
+
+        return authentication.getName();
+    }
+
+    // Record actual server time independently of simulated trade timestamps
+    private Instant recordedNow() {
+
+        return Instant.now().truncatedTo(ChronoUnit.MILLIS);
     }
 
     // Retrieve all trades
@@ -295,7 +321,13 @@ public class TradeService {
                 null, // commissionDebitedAt
                 null, // settledAt
 
-                Trade.Status.PENDING
+                Trade.Status.PENDING,
+
+                currentUsername(), // createdBy
+                null, // executedBy
+                null, // settledBy
+                null, // executionRecordedAt
+                null  // settlementRecordedAt
         );
 
         return tradeRepository.insert(trade);
@@ -376,7 +408,13 @@ public class TradeService {
                 trade.sharesCreditedAt(),
                 trade.commissionDebitedAt(),
                 trade.settledAt(),
-                Trade.Status.EXECUTED
+                Trade.Status.EXECUTED,
+
+                trade.createdBy(),
+                currentUsername(), // executedBy
+                trade.settledBy(),
+                recordedNow(), // actual execution recording time
+                trade.settlementRecordedAt()
         );
 
         return tradeRepository.save(updatedTrade);
@@ -505,7 +543,13 @@ public class TradeService {
                 sharesCreditedAt,
                 commissionDebitedAt,
                 settlementTime,
-                Trade.Status.SETTLED
+                Trade.Status.SETTLED,
+
+                trade.createdBy(),
+                trade.executedBy(),
+                currentUsername(), // settledBy
+                trade.executionRecordedAt(),
+                recordedNow() // actual settlement recording time
         );
 
         return tradeRepository.save(settledTrade);
