@@ -27,15 +27,24 @@ public record Trade(
         Instant sharesCreditedAt,
         Instant commissionDebitedAt,
         Instant settledAt,
-        Status status
+        Status status,
+        // Audit information
+        String createdBy,
+        String executedBy,
+        String settledBy,
+        // Actual system recording timestamps
+        Instant executionRecordedAt,
+        Instant settlementRecordedAt
         ) {
 
     public enum TradeType {
+
         BUY,
         SELL
     }
 
     public enum Status {
+
         PENDING,
         EXECUTED,
         SETTLED,

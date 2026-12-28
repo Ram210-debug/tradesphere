@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import type { Trade } from "../types/Trade";
+import { useAuth } from "../context/AuthContext";
 
 import {
     Box,
@@ -27,6 +28,8 @@ interface TradeBlotterProps {
 
     trades: Trade[];
 
+    actionsDisabled?: boolean;
+
     onExecute: (
         tradeId: string,
         executionTime: string
@@ -41,8 +44,13 @@ interface TradeBlotterProps {
 function TradeBlotter({
     trades,
     onExecute,
-    onSettle
+    onSettle,
+    actionsDisabled = false
 }: TradeBlotterProps) {
+
+    const { hasRole } = useAuth();
+    const isTrader = hasRole("ROLE_TRADER");
+    const isSettlementOfficer = hasRole("ROLE_SETTLEMENT_OFFICER");
 
     // Execution and settlement state
     const [executionTime, setExecutionTime] = useState("");
@@ -133,29 +141,33 @@ function TradeBlotter({
                 }}
             >
 
-                <TextField
-                    label="Simulated Execution Date & Time"
-                    type="datetime-local"
-                    value={executionTime}
-                    onChange={(e) =>
-                        setExecutionTime(e.target.value)
-                    }
-                    slotProps={{
-                        inputLabel: { shrink: true }
-                    }}
-                />
+                {isTrader && (
+                    <TextField
+                        label="Simulated Execution Date & Time"
+                        type="datetime-local"
+                        value={executionTime}
+                        onChange={(e) =>
+                            setExecutionTime(e.target.value)
+                        }
+                        slotProps={{
+                            inputLabel: { shrink: true }
+                        }}
+                    />
+                )}
 
-                <TextField
-                    label="Simulated Settlement Date & Time"
-                    type="datetime-local"
-                    value={settlementTime}
-                    onChange={(e) =>
-                        setSettlementTime(e.target.value)
-                    }
-                    slotProps={{
-                        inputLabel: { shrink: true }
-                    }}
-                />
+                {isSettlementOfficer && (
+                    <TextField
+                        label="Simulated Settlement Date & Time"
+                        type="datetime-local"
+                        value={settlementTime}
+                        onChange={(e) =>
+                            setSettlementTime(e.target.value)
+                        }
+                        slotProps={{
+                            inputLabel: { shrink: true }
+                        }}
+                    />
+                )}
 
             </Box>
 
@@ -308,12 +320,12 @@ function TradeBlotter({
                                         }}
                                     >
 
-                                        {trade.status === "PENDING" && (
+                                        {isTrader && trade.status === "PENDING" && (
 
                                             <Button
                                                 variant="contained"
                                                 size="small"
-                                                disabled={!executionTime}
+                                                disabled={actionsDisabled || !executionTime}
                                                 onClick={() =>
                                                     onExecute(
                                                         trade.tradeId,
@@ -326,13 +338,13 @@ function TradeBlotter({
 
                                         )}
 
-                                        {trade.status === "EXECUTED" && (
+                                        {isSettlementOfficer && trade.status === "EXECUTED" && (
 
                                             <Button
                                                 variant="contained"
                                                 color="success"
                                                 size="small"
-                                                disabled={!settlementTime}
+                                                disabled={actionsDisabled || !settlementTime}
                                                 onClick={() =>
                                                     onSettle(
                                                         trade.tradeId,

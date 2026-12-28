@@ -1,4 +1,5 @@
 import { useAppSelector } from "../store/hooks";
+import { useAuth } from "../context/AuthContext";
 
 import {
     Box,
@@ -13,12 +14,16 @@ import {
     TableHead,
     TableRow,
     Chip,
-    Button
+    Button,
+    Alert
 } from "@mui/material";
 
 import { Link } from "react-router-dom";
 
 function Settlement() {
+
+    const { hasRole } = useAuth();
+    const isSettlementOfficer = hasRole("ROLE_SETTLEMENT_OFFICER");
 
     const trades = useAppSelector(
         (state) => state.trade.trades
@@ -46,12 +51,17 @@ function Settlement() {
     }
 
     return (
-
         <Box>
-
             <Typography variant="h4" sx={{ mb: 3 }}>
                 Settlement Management
             </Typography>
+
+            {!isSettlementOfficer && (
+                <Alert severity="info" sx={{ mb: 3 }}>
+                    Settlement records are read-only for your role.
+                    Only settlement officers can settle executed trades.
+                </Alert>
+            )}
 
             <Box
                 sx={{
@@ -64,41 +74,33 @@ function Settlement() {
                     mb: 4
                 }}
             >
-
                 <Card>
                     <CardContent>
-
                         <Typography color="text.secondary">
                             Awaiting Settlement
                         </Typography>
-
                         <Typography
                             variant="h3"
                             color="warning.main"
                         >
                             {executedTrades.length}
                         </Typography>
-
                     </CardContent>
                 </Card>
 
                 <Card>
                     <CardContent>
-
                         <Typography color="text.secondary">
                             Completed Settlements
                         </Typography>
-
                         <Typography
                             variant="h3"
                             color="success.main"
                         >
                             {settledTrades.length}
                         </Typography>
-
                     </CardContent>
                 </Card>
-
             </Box>
 
             <Button
@@ -107,15 +109,14 @@ function Settlement() {
                 variant="outlined"
                 sx={{ mb: 3 }}
             >
-                Manage Trade Settlement
+                {isSettlementOfficer
+                    ? "Manage Trade Settlement"
+                    : "View Trade Orders"}
             </Button>
 
             <TableContainer component={Paper}>
-
                 <Table>
-
                     <TableHead>
-
                         <TableRow>
                             <TableCell>Trade ID</TableCell>
                             <TableCell>Company</TableCell>
@@ -130,63 +131,45 @@ function Settlement() {
                             <TableCell>Commission Debited At</TableCell>
                             <TableCell>Status</TableCell>
                         </TableRow>
-
                     </TableHead>
 
                     <TableBody>
-
                         {settlementRecords.map((trade) => (
-
                             <TableRow key={trade.tradeId}>
-
                                 <TableCell>
                                     {trade.tradeId.slice(0, 8)}
                                 </TableCell>
-
                                 <TableCell>
                                     {trade.company}
                                 </TableCell>
-
                                 <TableCell>
                                     {trade.tradeType}
                                 </TableCell>
-
                                 <TableCell>
                                     ${trade.netAmount.toFixed(2)}
                                 </TableCell>
-
                                 <TableCell>
                                     {trade.settlementDate || "-"}
                                 </TableCell>
-
                                 <TableCell>
                                     {formatDate(trade.settledAt)}
                                 </TableCell>
-
                                 <TableCell>
                                     {formatDate(trade.cashDebitedAt)}
                                 </TableCell>
-
                                 <TableCell>
                                     {formatDate(trade.cashCreditedAt)}
                                 </TableCell>
-
                                 <TableCell>
                                     {formatDate(trade.sharesDebitedAt)}
                                 </TableCell>
-
                                 <TableCell>
                                     {formatDate(trade.sharesCreditedAt)}
                                 </TableCell>
-
                                 <TableCell>
-                                    {formatDate(
-                                        trade.commissionDebitedAt
-                                    )}
+                                    {formatDate(trade.commissionDebitedAt)}
                                 </TableCell>
-
                                 <TableCell>
-
                                     <Chip
                                         label={trade.status}
                                         color={
@@ -195,34 +178,23 @@ function Settlement() {
                                                 : "warning"
                                         }
                                     />
-
                                 </TableCell>
-
                             </TableRow>
-
                         ))}
 
                         {settlementRecords.length === 0 && (
-
                             <TableRow>
-
                                 <TableCell
                                     colSpan={12}
                                     align="center"
                                 >
                                     No settlement records available.
                                 </TableCell>
-
                             </TableRow>
-
                         )}
-
                     </TableBody>
-
                 </Table>
-
             </TableContainer>
-
         </Box>
     );
 }

@@ -14,6 +14,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 
 import TradeBlotter from "./TradeBlotter";
+import { useAuth } from "../context/AuthContext";
 
 import {
     useAppDispatch,
@@ -27,6 +28,10 @@ import {
 } from "../store/tradeSlice";
 
 function TradeOrder() {
+
+    const { hasRole } = useAuth();
+    const isTrader = hasRole("ROLE_TRADER");
+    const isSettlementOfficer = hasRole("ROLE_SETTLEMENT_OFFICER");
 
     // REDUX STATE
 
@@ -170,6 +175,10 @@ function TradeOrder() {
 
     function getErrorMessage(error: unknown): string {
 
+        if (typeof error === "string") {
+            return error;
+        }
+
         if (
             typeof error === "object" &&
             error !== null &&
@@ -191,6 +200,11 @@ function TradeOrder() {
     ) {
 
         e.preventDefault();
+
+        if (!isTrader) {
+            setMessage("Only traders can submit orders.");
+            return;
+        }
 
         if (loading || saving || !loaded) {
             return;
@@ -240,6 +254,11 @@ function TradeOrder() {
         executionTime: string
     ) {
 
+        if (!isTrader) {
+            setMessage("Only traders can execute orders.");
+            return;
+        }
+
         if (loading || saving || !loaded) {
             return;
         }
@@ -282,6 +301,11 @@ function TradeOrder() {
         tradeId: string,
         settlementTime: string
     ) {
+
+        if (!isSettlementOfficer) {
+            setMessage("Only settlement officers can settle orders.");
+            return;
+        }
 
         if (loading || saving || !loaded) {
             return;
@@ -477,210 +501,221 @@ function TradeOrder() {
             </Box>
 
 
-            {/* TRADE ORDER FORM */}
+            {/* TRADE ORDER FORM — traders only */}
 
-            <Card sx={{ mb: 4 }}>
+            {!isTrader && (
+                <Alert severity="info" sx={{ mb: 3 }}>
+                    {isSettlementOfficer
+                        ? "Settlement Officer: review the trade blotter and settle executed trades."
+                        : "You have read-only access to trade orders."}
+                </Alert>
+            )}
 
-                <CardContent>
+            {isTrader && (
+                <Card sx={{ mb: 4 }}>
 
-                    <Typography variant="h5" sx={{ mb: 3 }}>
-                        Create Trade Order
-                    </Typography>
+                    <CardContent>
 
-                    <Box
-                        component="form"
-                        onSubmit={handleSubmit}
-                    >
+                        <Typography variant="h5" sx={{ mb: 3 }}>
+                            Create Trade Order
+                        </Typography>
 
                         <Box
-                            sx={{
-                                display: "grid",
-
-                                gridTemplateColumns: {
-                                    xs: "1fr",
-                                    sm: "repeat(2, 1fr)"
-                                },
-
-                                gap: 3
-                            }}
+                            component="form"
+                            onSubmit={handleSubmit}
                         >
 
-                            <TextField
-                                label="Company Name"
-                                value={company}
-                                onChange={(e) =>
-                                    setCompany(e.target.value)
-                                }
-                                required
-                                fullWidth
-                            />
+                            <Box
+                                sx={{
+                                    display: "grid",
 
+                                    gridTemplateColumns: {
+                                        xs: "1fr",
+                                        sm: "repeat(2, 1fr)"
+                                    },
 
-                            <TextField
-                                select
-                                label="Trade Type"
-                                value={tradeType}
-                                onChange={(e) =>
-                                    setTradeType(
-                                        e.target.value as "BUY" | "SELL"
-                                    )
-                                }
-                                fullWidth
+                                    gap: 3
+                                }}
                             >
 
-                                <MenuItem value="BUY">
-                                    BUY
-                                </MenuItem>
-
-                                <MenuItem value="SELL">
-                                    SELL
-                                </MenuItem>
-
-                            </TextField>
-
-
-                            <TextField
-                                label="Quantity"
-                                type="number"
-                                value={quantity}
-                                onChange={(e) =>
-                                    setQuantity(Number(e.target.value))
-                                }
-                                slotProps={{
-                                    htmlInput: {
-                                        min: 1,
-                                        step: 1
+                                <TextField
+                                    label="Company Name"
+                                    value={company}
+                                    onChange={(e) =>
+                                        setCompany(e.target.value)
                                     }
-                                }}
-                                fullWidth
-                            />
+                                    required
+                                    fullWidth
+                                />
 
 
-                            <TextField
-                                label="Price per Share ($)"
-                                type="number"
-                                value={price}
-                                onChange={(e) =>
-                                    setPrice(Number(e.target.value))
-                                }
-                                slotProps={{
-                                    htmlInput: {
-                                        min: 0.01,
-                                        step: 0.01
+                                <TextField
+                                    select
+                                    label="Trade Type"
+                                    value={tradeType}
+                                    onChange={(e) =>
+                                        setTradeType(
+                                            e.target.value as "BUY" | "SELL"
+                                        )
                                     }
-                                }}
-                                fullWidth
-                            />
+                                    fullWidth
+                                >
+
+                                    <MenuItem value="BUY">
+                                        BUY
+                                    </MenuItem>
+
+                                    <MenuItem value="SELL">
+                                        SELL
+                                    </MenuItem>
+
+                                </TextField>
 
 
-                            <TextField
-                                label="Brokerage Commission ($)"
-                                type="number"
-                                value={commission}
-                                onChange={(e) =>
-                                    setCommission(Number(e.target.value))
-                                }
-                                slotProps={{
-                                    htmlInput: {
-                                        min: 0,
-                                        step: 0.01
+                                <TextField
+                                    label="Quantity"
+                                    type="number"
+                                    value={quantity}
+                                    onChange={(e) =>
+                                        setQuantity(Number(e.target.value))
                                     }
-                                }}
-                                fullWidth
-                            />
-
-                        </Box>
-
-
-                        <Divider sx={{ my: 3 }} />
-
-
-                        <Typography variant="h6">
-
-                            Trade Amount: ${tradeAmount.toFixed(2)}
-
-                        </Typography>
+                                    slotProps={{
+                                        htmlInput: {
+                                            min: 1,
+                                            step: 1
+                                        }
+                                    }}
+                                    fullWidth
+                                />
 
 
-                        <Typography
-                            variant="h5"
-                            color="primary"
-                            sx={{ my: 2 }}
-                        >
-
-                            {tradeType === "BUY"
-                                ? "Total Payable"
-                                : "Net Proceeds"}:
-
-                            ${netAmount.toFixed(2)}
-
-                        </Typography>
-
-
-                        <Button
-
-                            type="submit"
-
-                            variant="contained"
-
-                            size="large"
-
-                            disabled={loading || saving || !loaded}
-
-                            color={
-                                tradeType === "BUY"
-                                    ? "success"
-                                    : "error"
-                            }
-                        >
-
-                            {saving
-                                ? "Processing..."
-                                : `Submit ${tradeType} Order`}
-
-                        </Button>
+                                <TextField
+                                    label="Price per Share ($)"
+                                    type="number"
+                                    value={price}
+                                    onChange={(e) =>
+                                        setPrice(Number(e.target.value))
+                                    }
+                                    slotProps={{
+                                        htmlInput: {
+                                            min: 0.01,
+                                            step: 0.01
+                                        }
+                                    }}
+                                    fullWidth
+                                />
 
 
-                        {message && (
+                                <TextField
+                                    label="Brokerage Commission ($)"
+                                    type="number"
+                                    value={commission}
+                                    onChange={(e) =>
+                                        setCommission(Number(e.target.value))
+                                    }
+                                    slotProps={{
+                                        htmlInput: {
+                                            min: 0,
+                                            step: 0.01
+                                        }
+                                    }}
+                                    fullWidth
+                                />
 
-                            <Alert
-                                severity={
-                                    message.includes("successfully")
-                                        ? "success"
-                                        : "error"
-                                }
-                                sx={{ mt: 2 }}
-                            >
-
-                                {message}
-
-                            </Alert>
-
-                        )}
+                            </Box>
 
 
-                        {orderDate && (
+                            <Divider sx={{ my: 3 }} />
 
-                            <Typography
-                                color="text.secondary"
-                                sx={{ mt: 2 }}
-                            >
 
-                                Order Placed At:{" "}
+                            <Typography variant="h6">
 
-                                {new Date(
-                                    orderDate
-                                ).toLocaleString()}
+                                Trade Amount: ${tradeAmount.toFixed(2)}
 
                             </Typography>
 
-                        )}
 
-                    </Box>
+                            <Typography
+                                variant="h5"
+                                color="primary"
+                                sx={{ my: 2 }}
+                            >
 
-                </CardContent>
+                                {tradeType === "BUY"
+                                    ? "Total Payable"
+                                    : "Net Proceeds"}:
 
-            </Card>
+                                ${netAmount.toFixed(2)}
+
+                            </Typography>
+
+
+                            <Button
+
+                                type="submit"
+
+                                variant="contained"
+
+                                size="large"
+
+                                disabled={loading || saving || !loaded}
+
+                                color={
+                                    tradeType === "BUY"
+                                        ? "success"
+                                        : "error"
+                                }
+                            >
+
+                                {saving
+                                    ? "Processing..."
+                                    : `Submit ${tradeType} Order`}
+
+                            </Button>
+
+
+                        </Box>
+
+                    </CardContent>
+
+                </Card>
+            )}
+
+            {message && (
+
+                <Alert
+                    severity={
+                        message.includes("successfully")
+                            ? "success"
+                            : "error"
+                    }
+                    sx={{ mt: 2 }}
+                >
+
+                    {message}
+
+                </Alert>
+
+            )}
+
+
+            {orderDate && (
+
+                <Typography
+                    color="text.secondary"
+                    sx={{ mt: 2 }}
+                >
+
+                    Order Placed At:{" "}
+
+                    {new Date(
+                        orderDate
+                    ).toLocaleString()}
+
+                </Typography>
+
+            )}
+
 
 
             {/* BROKERAGE SUMMARY */}
@@ -717,6 +752,8 @@ function TradeOrder() {
                         onExecute={executeTrade}
 
                         onSettle={settleTrade}
+
+                        actionsDisabled={loading || saving || !loaded}
 
                     />
 
