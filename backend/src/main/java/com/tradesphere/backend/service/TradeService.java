@@ -6,12 +6,15 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+
 import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.tradesphere.backend.dto.TradeRequest;
@@ -21,87 +24,86 @@ import com.tradesphere.backend.repository.TradeRepository;
 @Service
 public class TradeService {
 
-    // MongoDB repository
     private final TradeRepository tradeRepository;
 
-    // Market timezone
     private final ZoneId marketZone
             = ZoneId.of("America/New_York");
 
-    // Initial customer account
     private final BigDecimal initialBalance
             = new BigDecimal("10000.00");
 
     private final int initialShares = 150;
 
-    // Constructor dependency injection
     public TradeService(TradeRepository tradeRepository) {
 
         this.tradeRepository = tradeRepository;
     }
 
-    // METHOD 1: RETRIEVE ALL TRADES FROM MONGODB
+    // Retrieve all trades
+    @PreAuthorize("hasAnyRole('TRADER', 'SETTLEMENT_OFFICER')")
     public synchronized List<Trade> getAllTrades() {
 
         return tradeRepository.findAll(
-                Sort.by("orderPlacedAt", "tradeId").ascending()
+                Sort.by("orderPlacedAt", "tradeId")
+                        .ascending()
         );
     }
 
-    // METHOD 2: CALCULATE AVAILABLE CASH
+    // Calculate available cash
     private BigDecimal getAvailableBalance() {
 
         BigDecimal availableBalance = initialBalance;
 
-        List<Trade> trades = tradeRepository.findAll();
+        for (Trade trade : tradeRepository.findAll()) {
 
-        for (Trade trade : trades) {
-
-            // Process settled transactions
+            // Process settled trades
             if (trade.status() == Trade.Status.SETTLED) {
 
                 if (trade.tradeType() == Trade.TradeType.BUY) {
 
-                    availableBalance = availableBalance
-                            .subtract(trade.netAmount());
+                    availableBalance
+                            = availableBalance.subtract(
+                                    trade.netAmount()
+                            );
 
                 } else {
 
-                    availableBalance = availableBalance
-                            .add(trade.netAmount());
+                    availableBalance
+                            = availableBalance.add(
+                                    trade.netAmount()
+                            );
                 }
             }
 
-            // Reserve funds for unsettled BUY orders
+            // Reserve funds for pending and executed BUY orders
             if (trade.tradeType() == Trade.TradeType.BUY
                     && (trade.status() == Trade.Status.PENDING
                     || trade.status() == Trade.Status.EXECUTED)) {
 
-                availableBalance = availableBalance
-                        .subtract(trade.netAmount());
+                availableBalance
+                        = availableBalance.subtract(
+                                trade.netAmount()
+                        );
             }
         }
 
         return availableBalance;
     }
 
-    // METHOD 3: CALCULATE AVAILABLE SHARES
+    // Calculate available shares by company
     private long getAvailableShares(String company) {
 
         long shares = company.equalsIgnoreCase("Fiserv")
                 ? initialShares
                 : 0;
 
-        List<Trade> trades = tradeRepository.findAll();
-
-        for (Trade trade : trades) {
+        for (Trade trade : tradeRepository.findAll()) {
 
             if (!trade.company().equalsIgnoreCase(company)) {
-
                 continue;
             }
 
-            // Calculate settled holdings
+            // Process settled trades
             if (trade.status() == Trade.Status.SETTLED) {
 
                 if (trade.tradeType() == Trade.TradeType.BUY) {
@@ -114,7 +116,7 @@ public class TradeService {
                 }
             }
 
-            // Reserve securities for unsettled SELL orders
+            // Reserve shares for pending and executed SELL orders
             if (trade.tradeType() == Trade.TradeType.SELL
                     && (trade.status() == Trade.Status.PENDING
                     || trade.status() == Trade.Status.EXECUTED)) {
@@ -126,7 +128,7 @@ public class TradeService {
         return shares;
     }
 
-    // METHOD 4: FIND TRADE BY ID
+    // Retrieve a trade by ID
     private Trade findTradeById(String tradeId) {
 
         return tradeRepository.findById(tradeId)
@@ -138,12 +140,91 @@ public class TradeService {
                 );
     }
 
-    // METHOD 5: CREATE TRADE ORDER
+    // Check whether a date falls on a weekend
+    private boolean isWeekend(LocalDate date) {
+
+        return date.getDayOfWeek() == DayOfWeek.SATURDAY
+                || date.getDayOfWeek() == DayOfWeek.SUNDAY;
+    }
+
+    // Calculate T+1 settlement date
+    private LocalDate calculateSettlementDate(
+            Instant executionTime
+    ) {
+
+        LocalDate settlementDate = executionTime
+                .atZone(marketZone)
+                .toLocalDate()
+                .plusDays(1);
+
+        while (isWeekend(settlementDate)) {
+
+            settlementDate = settlementDate.plusDays(1);
+        }
+
+        return settlementDate;
+    }
+
+    // Create BUY or SELL trade
+    // Only TRADER can create an order
+    @PreAuthorize("hasRole('TRADER')")
     public synchronized Trade createTrade(
             TradeRequest request
     ) {
 
+        // Validate company
+        if (request.company() == null
+                || request.company().isBlank()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Company name is required"
+            );
+        }
+
+        // Validate trade type
+        if (request.tradeType() == null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Trade type is required"
+            );
+        }
+
         String company = request.company().trim();
+
+        // Validate quantity
+        if (request.quantity() <= 0) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Quantity must be greater than zero"
+            );
+        }
+
+        // Validate share price
+        if (request.price() == null
+                || request.price().compareTo(
+                        BigDecimal.ZERO
+                ) <= 0) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Share price must be greater than zero"
+            );
+        }
+
+        // Validate commission
+        if (request.commission() == null
+                || request.commission().compareTo(
+                        BigDecimal.ZERO
+                ) < 0) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Commission cannot be negative or null"
+            );
+        }
 
         // Calculate gross trade amount
         BigDecimal tradeAmount = request.price()
@@ -157,9 +238,11 @@ public class TradeService {
                 ? tradeAmount.add(request.commission())
                 : tradeAmount.subtract(request.commission());
 
-        // Validate BUY order
+        // Validate BUY available balance
         if (request.tradeType() == Trade.TradeType.BUY
-                && netAmount.compareTo(getAvailableBalance()) > 0) {
+                && netAmount.compareTo(
+                        getAvailableBalance()
+                ) > 0) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -167,9 +250,10 @@ public class TradeService {
             );
         }
 
-        // Validate SELL order
+        // Validate SELL available shares
         if (request.tradeType() == Trade.TradeType.SELL
-                && request.quantity() > getAvailableShares(company)) {
+                && request.quantity()
+                > getAvailableShares(company)) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -177,7 +261,7 @@ public class TradeService {
             );
         }
 
-        // Validate brokerage commission
+        // Validate SELL net amount
         if (netAmount.compareTo(BigDecimal.ZERO) < 0) {
 
             throw new ResponseStatusException(
@@ -186,7 +270,9 @@ public class TradeService {
             );
         }
 
-        // Create trade object
+        Instant orderPlacedAt = Instant.now()
+                .truncatedTo(ChronoUnit.MILLIS);
+
         Trade trade = new Trade(
                 UUID.randomUUID().toString(),
                 company,
@@ -196,68 +282,57 @@ public class TradeService {
                 request.commission(),
                 tradeAmount,
                 netAmount,
-                // Order placed timestamp
-                Instant.now().truncatedTo(ChronoUnit.MILLIS),
-                // Execution and settlement date
-                null,
-                null,
-                // Cash debit and credit
-                null,
-                null,
-                // Shares debit and credit
-                null,
-                null,
-                // Commission and settlement timestamps
-                null,
-                null,
+                orderPlacedAt,
+                null, // executedAt
+                null, // settlementDate
+
+                null, // cashDebitedAt
+                null, // cashCreditedAt
+
+                null, // sharesDebitedAt
+                null, // sharesCreditedAt
+
+                null, // commissionDebitedAt
+                null, // settledAt
+
                 Trade.Status.PENDING
         );
 
-        // Insert trade into MongoDB
         return tradeRepository.insert(trade);
     }
 
-    // METHOD 6: CALCULATE T+1 SETTLEMENT DATE
-    private LocalDate calculateSettlementDate(
-            Instant executionTime
-    ) {
-
-        LocalDate settlementDate = executionTime
-                .atZone(marketZone)
-                .toLocalDate()
-                .plusDays(1);
-
-        // Skip weekends
-        while (settlementDate.getDayOfWeek()
-                == DayOfWeek.SATURDAY
-                || settlementDate.getDayOfWeek()
-                == DayOfWeek.SUNDAY) {
-
-            settlementDate = settlementDate.plusDays(1);
-        }
-
-        return settlementDate;
-    }
-
-    // METHOD 7: EXECUTE TRADE
+    // Execute trade
+    // Only TRADER can execute an order
+    @PreAuthorize("hasRole('TRADER')")
     public synchronized Trade executeTrade(
             String tradeId,
             Instant executionTime
     ) {
 
-        // Retrieve existing trade from MongoDB
         Trade trade = findTradeById(tradeId);
 
-        // Validate current status
+        // Verify trade status
         if (trade.status() != Trade.Status.PENDING) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Trade is not eligible for execution"
+                    "Only pending trades can be executed"
             );
         }
 
-        // Validate execution time
+        // Verify execution timestamp
+        if (executionTime == null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Execution timestamp is required"
+            );
+        }
+
+        executionTime = executionTime
+                .truncatedTo(ChronoUnit.MILLIS);
+
+        // Execution cannot occur before order placement
         if (executionTime.isBefore(trade.orderPlacedAt())) {
 
             throw new ResponseStatusException(
@@ -266,13 +341,12 @@ public class TradeService {
             );
         }
 
-        DayOfWeek executionDay = executionTime
+        LocalDate executionDate = executionTime
                 .atZone(marketZone)
-                .getDayOfWeek();
+                .toLocalDate();
 
-        // Prevent weekend execution
-        if (executionDay == DayOfWeek.SATURDAY
-                || executionDay == DayOfWeek.SUNDAY) {
+        // Weekend validation
+        if (isWeekend(executionDate)) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -283,8 +357,8 @@ public class TradeService {
         LocalDate settlementDate
                 = calculateSettlementDate(executionTime);
 
-        // Create updated trade
-        Trade executedTrade = new Trade(
+        // Create updated immutable trade record
+        Trade updatedTrade = new Trade(
                 trade.tradeId(),
                 trade.company(),
                 trade.tradeType(),
@@ -294,46 +368,67 @@ public class TradeService {
                 trade.tradeAmount(),
                 trade.netAmount(),
                 trade.orderPlacedAt(),
-                executionTime.truncatedTo(ChronoUnit.MILLIS),
+                executionTime,
                 settlementDate,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
+                trade.cashDebitedAt(),
+                trade.cashCreditedAt(),
+                trade.sharesDebitedAt(),
+                trade.sharesCreditedAt(),
+                trade.commissionDebitedAt(),
+                trade.settledAt(),
                 Trade.Status.EXECUTED
         );
 
-        // Update MongoDB document
-        return tradeRepository.save(executedTrade);
+        return tradeRepository.save(updatedTrade);
     }
 
-    // METHOD 8: SETTLE TRADE
+    // Settle trade
+    // Only SETTLEMENT_OFFICER can settle an order
+    @PreAuthorize("hasRole('SETTLEMENT_OFFICER')")
     public synchronized Trade settleTrade(
             String tradeId,
             Instant settlementTime
     ) {
 
-        // Retrieve trade from MongoDB
         Trade trade = findTradeById(tradeId);
 
-        // Validate status
+        // Verify trade status
         if (trade.status() != Trade.Status.EXECUTED) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Trade is not eligible for settlement"
+                    "Only executed trades can be settled"
             );
         }
 
-        // Validate settlement information
+        // Validate settlement timestamp
+        if (settlementTime == null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Settlement timestamp is required"
+            );
+        }
+
+        settlementTime = settlementTime
+                .truncatedTo(ChronoUnit.MILLIS);
+
+        // Validate previous execution data
         if (trade.executedAt() == null
                 || trade.settlementDate() == null) {
 
             throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Trade execution details are missing"
+            );
+        }
+
+        // Settlement cannot occur before execution
+        if (settlementTime.isBefore(trade.executedAt())) {
+
+            throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Missing settlement details"
+                    "Settlement cannot occur before execution"
             );
         }
 
@@ -341,23 +436,19 @@ public class TradeService {
                 .atZone(marketZone)
                 .toLocalDate();
 
-        // Prevent early settlement
+        // Verify expected settlement date
         if (actualSettlementDate.isBefore(
                 trade.settlementDate()
-        )
-                || settlementTime.isBefore(trade.executedAt())) {
+        )) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Settlement date has not been reached"
+                    "Trade cannot be settled before its settlement date"
             );
         }
 
-        // Prevent weekend settlement
-        if (actualSettlementDate.getDayOfWeek()
-                == DayOfWeek.SATURDAY
-                || actualSettlementDate.getDayOfWeek()
-                == DayOfWeek.SUNDAY) {
+        // Weekend validation
+        if (isWeekend(actualSettlementDate)) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -365,15 +456,37 @@ public class TradeService {
             );
         }
 
-        // Determine BUY or SELL
-        boolean isBuy
-                = trade.tradeType() == Trade.TradeType.BUY;
+        // Transaction timestamps
+        Instant cashDebitedAt = null;
+        Instant cashCreditedAt = null;
 
-        // Match MongoDB timestamp precision
-        Instant settledTime
-                = settlementTime.truncatedTo(ChronoUnit.MILLIS);
+        Instant sharesDebitedAt = null;
+        Instant sharesCreditedAt = null;
 
-        // Create settled trade object
+        // BUY settlement
+        if (trade.tradeType() == Trade.TradeType.BUY) {
+
+            cashDebitedAt = settlementTime;
+
+            sharesCreditedAt = settlementTime;
+
+        } else {
+
+            // SELL settlement
+            cashCreditedAt = settlementTime;
+
+            sharesDebitedAt = settlementTime;
+        }
+
+        // Brokerage commission timestamp
+        Instant commissionDebitedAt
+                = trade.commission().compareTo(
+                        BigDecimal.ZERO
+                ) > 0
+                ? settlementTime
+                : null;
+
+        // Create updated trade record
         Trade settledTrade = new Trade(
                 trade.tradeId(),
                 trade.company(),
@@ -386,24 +499,15 @@ public class TradeService {
                 trade.orderPlacedAt(),
                 trade.executedAt(),
                 trade.settlementDate(),
-                // Cash debited at
-                isBuy ? settledTime : null,
-                // Cash credited at
-                isBuy ? null : settledTime,
-                // Shares debited at
-                isBuy ? null : settledTime,
-                // Shares credited at
-                isBuy ? settledTime : null,
-                // Commission debited at
-                trade.commission().signum() > 0
-                ? settledTime
-                : null,
-                // Settlement completed at
-                settledTime,
+                cashDebitedAt,
+                cashCreditedAt,
+                sharesDebitedAt,
+                sharesCreditedAt,
+                commissionDebitedAt,
+                settlementTime,
                 Trade.Status.SETTLED
         );
 
-        // Save final settlement in MongoDB
         return tradeRepository.save(settledTrade);
     }
 }

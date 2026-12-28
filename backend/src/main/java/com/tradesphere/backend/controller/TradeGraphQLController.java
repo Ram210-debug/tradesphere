@@ -15,6 +15,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.validation.BindException;
 
+import org.springframework.security.access.AccessDeniedException;
+
 import org.springframework.graphql.execution.ErrorType;
 import org.springframework.graphql.data.method.annotation.Argument;
 import org.springframework.graphql.data.method.annotation.QueryMapping;
@@ -118,7 +120,7 @@ public class TradeGraphQLController {
         return TradeGraphQLResponse.fromTrade(trade);
     }
 
-    // Convert timestamp to Instant
+    // Convert incoming timestamp into Instant
     private Instant parseTimestamp(String timestamp) {
 
         try {
@@ -134,13 +136,14 @@ public class TradeGraphQLController {
         }
     }
 
-    // Handle business errors
+    // Handle business exceptions
     @GraphQlExceptionHandler
     public GraphQLError handleBusinessError(
             GraphqlErrorBuilder<?> builder,
             ResponseStatusException exception
     ) {
 
+        // Do not expose internal server errors
         if (exception.getStatusCode().is5xxServerError()) {
 
             return builder
@@ -156,13 +159,15 @@ public class TradeGraphQLController {
 
         return builder
                 .errorType(errorType)
-                .message(exception.getReason() == null
+                .message(
+                        exception.getReason() == null
                         ? "Trade operation failed"
-                        : exception.getReason())
+                        : exception.getReason()
+                )
                 .build();
     }
 
-    // Handle input validation errors
+    // Handle validation errors
     @GraphQlExceptionHandler
     public GraphQLError handleValidationError(
             GraphqlErrorBuilder<?> builder,
@@ -171,12 +176,11 @@ public class TradeGraphQLController {
 
         return builder
                 .errorType(ErrorType.BAD_REQUEST)
-                .message("Invalid trade input: "
-                        + exception.getMessage())
+                .message("Invalid trade input")
                 .build();
     }
 
-    // Handle argument binding errors
+    // Handle GraphQL input binding errors
     @GraphQlExceptionHandler
     public GraphQLError handleBindingError(
             GraphqlErrorBuilder<?> builder,
@@ -186,6 +190,21 @@ public class TradeGraphQLController {
         return builder
                 .errorType(ErrorType.BAD_REQUEST)
                 .message("Invalid trade input format")
+                .build();
+    }
+
+    // Handle role-based authorization errors
+    @GraphQlExceptionHandler
+    public GraphQLError handleAccessDenied(
+            GraphqlErrorBuilder<?> builder,
+            AccessDeniedException exception
+    ) {
+
+        return builder
+                .errorType(ErrorType.FORBIDDEN)
+                .message(
+                        "You are not authorized to perform this operation."
+                )
                 .build();
     }
 }

@@ -1,13 +1,26 @@
 import { configureStore } from "@reduxjs/toolkit";
+
 import tradeReducer from "./tradeSlice";
 
-export const store = configureStore({
+// Create a new Redux store for each authenticated session
+export function createAppStore() {
 
-    reducer: {
-        trade: tradeReducer
-    }
-});
+    return configureStore({
 
-export type RootState = ReturnType<typeof store.getState>;
+        reducer: {
 
-export type AppDispatch = typeof store.dispatch;
+            trade: tradeReducer
+
+        }
+    });
+}
+
+// Type definitions
+export type AppStore =
+    ReturnType<typeof createAppStore>;
+
+export type RootState =
+    ReturnType<AppStore["getState"]>;
+
+export type AppDispatch =
+    AppStore["dispatch"];
